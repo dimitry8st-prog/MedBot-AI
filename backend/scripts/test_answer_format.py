@@ -40,6 +40,8 @@ def test_strips_not_found_phrase():
     raw = "*Тема*\n\n1. *Итог.* Информация не найдена в статьях, см. ниже."
     out = finalize_medical_answer(raw, GENERAL_SOURCE)
     assert "Информация не найдена" not in out
+    assert "Недостаточно проверяемых источников" in out
+    assert "см. рекомендации ниже" not in out
 
 
 def test_meta_semantic():
@@ -61,3 +63,25 @@ if __name__ == "__main__":
     test_meta_semantic()
     test_build_queries_multilang()
     print("ok")
+
+
+def test_no_generation_or_raw_logs_without_sources(monkeypatch, caplog):
+    import logging
+    from unittest.mock import Mock
+    from app.services import ask_service as service
+
+    rag = Mock()
+    rag.search_and_rerank.return_value = []
+    client = Mock(side_effect=AssertionError("unexpected model initialization"))
+    monkeypatch.setattr(service, "get_rag_engine", lambda: rag)
+    monkeypatch.setattr(service, "get_gigachat_client", client)
+    search = Mock(return_value=service.DeepWebSearchResult(hits=[], attempted_queries=[], found=False))
+    monkeypatch.setattr(service, "deep_medical_web_search", search)
+    with caplog.at_level(logging.INFO):
+        result = service.ask("боль в груди synthetic-private-marker")
+    search.assert_called_once()
+    client.assert_not_called()
+    assert result.sources == []
+    assert result.source_origin == "insufficient_evidence"
+    assert "экстренной" in result.answer
+    assert "synthetic-private-marker" not in caplog.text
