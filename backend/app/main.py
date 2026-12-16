@@ -98,7 +98,7 @@ def search(request: SearchRequest) -> SearchResponse:
             source_filter=request.source_filter,
         )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Search failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Поиск недоступен") from exc
 
     return SearchResponse(
         query=request.query,
@@ -122,9 +122,9 @@ def ask_endpoint(request: AskRequest) -> AskResponse:
     try:
         result = ask(query=request.query, specialty=request.specialty)
     except GigaChatError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise HTTPException(status_code=502, detail="Сервис модели временно недоступен") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Ask failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Запрос не обработан") from exc
 
     return AskResponse(
         query=result.query,

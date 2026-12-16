@@ -200,7 +200,7 @@ def _ddgs_search_once(query: str, max_results: int) -> List[WebHit]:
                     )
                 )
     except Exception as exc:
-        logger.warning("DuckDuckGo search failed for %r: %s", query, exc)
+        logger.warning("DuckDuckGo search failed: %s", type(exc).__name__)
         return []
     return hits
 
@@ -216,7 +216,7 @@ def _wikipedia_search(query: str, max_results: int) -> List[WebHit]:
             resp.raise_for_status()
             data = resp.json()
     except Exception as exc:
-        logger.warning("Wikipedia search failed: %s", exc)
+        logger.warning("Wikipedia search failed: %s", type(exc).__name__)
         return []
 
     if not isinstance(data, list) or len(data) < 4:
@@ -273,7 +273,7 @@ def deep_medical_web_search(
     collected: List[WebHit] = []
 
     for i, q in enumerate(attempted, start=1):
-        logger.info("WEB SEARCH attempt %d/%d: %s", i, len(attempted), q)
+        logger.info("WEB SEARCH attempt %d/%d", i, len(attempted))
         batch = _ddgs_search_once(q, max_results=max_results_per_query)
         if not batch:
             batch = _wikipedia_search(q, max_results=min(3, max_results_per_query))
@@ -283,9 +283,8 @@ def deep_medical_web_search(
         auth = [h for h in merged if _is_authoritative(h)]
         if len(auth) >= min_authoritative:
             logger.info(
-                "WEB SEARCH success after %d attempts: top=%s",
+                "WEB SEARCH success after %d attempts",
                 i,
-                auth[0].url,
             )
             return DeepWebSearchResult(
                 hits=auth[:3],

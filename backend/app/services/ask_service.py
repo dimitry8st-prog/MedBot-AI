@@ -1,7 +1,7 @@
 """
-Сервис MedBot-AI: мета-вопросы → RAG → веб → общие мед. данные.
+Сервис MedBot-AI: мета-вопросы → RAG → веб → отказ без источников.
 
-Никогда не отвечает «информация не найдена» на медицинский запрос.
+При нехватке подтверждённых источников медицинские рекомендации не выдаются.
 """
 
 from __future__ import annotations
@@ -32,9 +32,8 @@ SYSTEM_PROMPT = """# РОЛЬ И ПОВЕДЕНИЕ
 Цель — точная, структурированная и безопасная медицинская информация.
 
 # АЛГОРИТМ
-Контекст уже подготовлен системой (внутренняя база и/или интернет и/или режим общих знаний).
-Отвечай на основе контекста. Если контекст помечен как «общие медицинские данные» —
-дай общий справочный ответ по известным медицинским фактам, без выдуманных источников.
+Отвечай только на основании предоставленных источников.
+Если их недостаточно, явно сообщи об ограничении и не давай рекомендаций.
 
 # АКТУАЛЬНОСТЬ
 Ориентируйся на самую ПОЗДНЮЮ публикацию/клинреки из контекста и укажи год, если он есть.
@@ -52,8 +51,7 @@ SYSTEM_PROMPT = """# РОЛЬ И ПОВЕДЕНИЕ
 - НЕ добавляй «Источник» и дисклеймер — система добавит их сама.
 
 # ЗАПРЕТЫ И ГРАНИЦЫ
-- НИКОГДА не пиши «информация не найдена», «не удалось найти», «нет данных в источниках».
-  Всегда дай полезный справочный ответ по существу вопроса.
+- Если контекст недостаточен, напиши «Информация не найдена» без дополнительных рекомендаций.
 - Не придумывай источники и URL.
 - Не указывай конкретные дозировки препаратов без явной ссылки в контексте
   на инструкцию/клинреки; иначе напиши, что дозировка требует уточнения по инструкции/КР.
@@ -68,14 +66,6 @@ SYSTEM_PROMPT_WEB = SYSTEM_PROMPT + """
 Контекст собран мультиязычным поиском (RU+EN). Достаточно одного авторитетного источника.
 Приоритет: PubMed / узкоспециализированные статьи → Medscape, Mayo Clinic, минздравы, национальные КР.
 Ориентируйся на самый свежий год среди найденных."""
-
-SYSTEM_PROMPT_GENERAL = SYSTEM_PROMPT + """
-
-# РЕЖИМ: ОБЩИЕ МЕДИЦИНСКИЕ ДАННЫЕ
-Внешние документы сейчас недоступны или нерелевантны.
-Дай общий справочный ответ по стандартным медицинским знаниям.
-Не выдумывай названия статей, URL и «клинреки YYYY», которых нет.
-Не пиши, что поиск не удался — сразу дай полезный ответ."""
 
 _EMERGENCY_HINTS = (
     "боль в груди",
@@ -106,7 +96,7 @@ class AskResult:
     answer: str
     sources: List[Dict[str, Any]]
     disclaimer: str
-    source_origin: str = "rag"  # rag | web | general | meta
+    source_origin: str = "rag"  # rag | web | insufficient_evidence | meta
     source_label: str = ""
 
 
@@ -287,8 +277,8 @@ def finalize_medical_answer(raw_answer: str, source_line: str) -> str:
     body = ensure_numbered_bold_paragraphs(body)
     if not body.lstrip().startswith("*"):
         body = "*Справочный ответ*\n\n" + body
-    # страховка: вычищаем «не найдено», если модель всё же написала
-    body = _RX_NOT_FOUND.sub("см. рекомендации ниже", body)
+    if _RX_NOT_FOUND.search(body):
+        return "Недостаточно проверяемых источников. Ответ не сформирован.\n\n" + DISCLAIMER
     return "\n\n".join([body, source_line, DISCLAIMER]).strip()
 
 
@@ -332,32 +322,18 @@ def _source_line_from_web(hits: List[WebHit]) -> str:
     )
 
 
-def _answer_from_general_knowledge(query: str) -> AskResult:
-    """Fallback: всегда даём полезный ответ, источник — общие мед. данные."""
-    logger.info("Fallback to general medical knowledge for query=%r", query)
+def _without_evidence(query: str) -> AskResult:
     emergency = (
-        "В начале ответа первым пунктом укажи необходимость НЕМЕДЛЕННО "
-        "обратиться за экстренной медицинской помощью.\n"
-        if _looks_emergency(query)
-        else ""
+        "При признаках неотложного состояния немедленно обратитесь за экстренной помощью. "
+        if _looks_emergency(query) else ""
     )
-    user_prompt = (
-        "Режим: общие медицинские данные (внешние документы недоступны/нерелевантны).\n"
-        f"{emergency}"
-        f"Вопрос:\n{query}\n\n"
-        "Сформируй полезный справочный ответ по формату. "
-        "Не пиши, что информация не найдена. Источник и дисклеймер не добавляй."
-    )
-    client = get_gigachat_client()
-    raw = client.chat(user_message=user_prompt, system_prompt=SYSTEM_PROMPT_GENERAL)
-    answer = finalize_medical_answer(raw, GENERAL_SOURCE)
     return AskResult(
         query=query,
-        answer=answer,
-        sources=[{"origin": "general", "label": "общие медицинские данные"}],
+        answer=emergency + "Недостаточно проверяемых источников. Медицинский ответ не сформирован.",
+        sources=[],
         disclaimer=DISCLAIMER,
-        source_origin="general",
-        source_label="общие медицинские данные",
+        source_origin="insufficient_evidence",
+        source_label="Нет подтверждённых источников",
     )
 
 
@@ -365,7 +341,7 @@ def ask(
     query: str,
     specialty: Optional[str] = None,
 ) -> AskResult:
-    """Мета → RAG → веб → общие медицинские данные (без «не найдено»)."""
+    """Мета → RAG → веб → отказ без источников."""
     if is_meta_question(query):
         return AskResult(
             query=query,
@@ -376,7 +352,6 @@ def ask(
             source_label="о боте",
         )
 
-    client = get_gigachat_client()
     rag = get_rag_engine()
     results = rag.search_and_rerank(query=query, specialty=specialty)
 
@@ -398,7 +373,9 @@ def ask(
             f"Самая свежая публикация в контексте: {latest_year}. "
             "Ориентируйся на неё. Источник и дисклеймер не добавляй."
         )
-        raw = client.chat(user_message=user_prompt, system_prompt=SYSTEM_PROMPT)
+        raw = get_gigachat_client().chat(user_message=user_prompt, system_prompt=SYSTEM_PROMPT)
+        if not raw or not raw.strip() or _RX_NOT_FOUND.search(raw):
+            return _without_evidence(query)
         return AskResult(
             query=query,
             answer=finalize_medical_answer(raw, source_line),
@@ -409,7 +386,7 @@ def ask(
         )
 
     # ШАГ Б: веб
-    logger.info("RAG insufficient for query=%r — web search", query)
+    logger.info("RAG insufficient — web search")
     deep: DeepWebSearchResult = deep_medical_web_search(query)
     if deep.found and deep.hits:
         deep.hits.sort(key=lambda h: (h.year or 0, h.authority_score), reverse=True)
@@ -427,7 +404,9 @@ def ask(
             "Ориентируйся на самый свежий авторитетный источник. "
             "Источник и дисклеймер не добавляй."
         )
-        raw = client.chat(user_message=user_prompt, system_prompt=SYSTEM_PROMPT_WEB)
+        raw = get_gigachat_client().chat(user_message=user_prompt, system_prompt=SYSTEM_PROMPT_WEB)
+        if not raw or not raw.strip() or _RX_NOT_FOUND.search(raw):
+            return _without_evidence(query)
         top = max(deep.hits, key=lambda h: (h.year or 0, h.authority_score))
         return AskResult(
             query=query,
@@ -438,5 +417,4 @@ def ask(
             source_label=f"{top.title} ({top.year or '?'})",
         )
 
-    # ШАГ В: общие медицинские данные — никогда «не найдено»
-    return _answer_from_general_knowledge(query)
+    return _without_evidence(query)
