@@ -42,7 +42,7 @@ class ChromaDBClient:
             logger.info("ChromaDB client initialized successfully")
 
         except Exception as e:
-            logger.error(f"Failed to initialize ChromaDB client: {e}")
+            logger.error(f"Failed to initialize ChromaDB client: {type(e).__name__}")
             raise
 
     def get_or_create_collection(
@@ -84,7 +84,7 @@ class ChromaDBClient:
             return collection
 
         except Exception as e:
-            logger.error(f"Error getting/creating collection: {e}")
+            logger.error(f"Error getting/creating collection: {type(e).__name__}")
             raise
 
     def add_documents(
@@ -130,7 +130,7 @@ class ChromaDBClient:
             )
 
         except Exception as e:
-            logger.error(f"Error adding documents to collection: {e}")
+            logger.error(f"Error adding documents to collection: {type(e).__name__}")
             raise
 
     def search(
@@ -181,14 +181,13 @@ class ChromaDBClient:
             )
 
             logger.info(
-                f"Search completed. Query: '{query[:50]}...', "
                 f"Results: {len(results['ids'][0])}"
             )
 
             return results
 
         except Exception as e:
-            logger.error(f"Error searching collection: {e}")
+            logger.error(f"Error searching collection: {type(e).__name__}")
             raise
 
     def delete_collection(self, collection_name: str) -> None:
@@ -202,7 +201,7 @@ class ChromaDBClient:
             self.client.delete_collection(name=collection_name)
             logger.info(f"Collection '{collection_name}' deleted")
         except Exception as e:
-            logger.error(f"Error deleting collection: {e}")
+            logger.error(f"Error deleting collection: {type(e).__name__}")
             raise
 
     def reset_collection(self, collection_name: str = None) -> chromadb.Collection:

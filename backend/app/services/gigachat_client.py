@@ -39,6 +39,8 @@ class GigaChatClient:
         self.verify_ssl = (
             settings.GIGACHAT_VERIFY_SSL if verify_ssl is None else verify_ssl
         )
+        if not self.verify_ssl:
+            raise GigaChatError("TLS verification is required")
         self._access_token: Optional[str] = None
         self._token_expires_at: float = 0.0
 
@@ -72,13 +74,13 @@ class GigaChatClient:
             )
             if response.status_code >= 400:
                 raise GigaChatError(
-                    f"OAuth failed ({response.status_code}): {response.text[:300]}"
+                    f"OAuth failed ({response.status_code})"
                 )
             data = response.json()
 
         token = data.get("access_token")
         if not token:
-            raise GigaChatError(f"OAuth response without access_token: {list(data.keys())}")
+            raise GigaChatError("OAuth response without access_token")
 
         # Обычно токен живёт ~30 минут
         expires_in = int(data.get("expires_at", 0))
@@ -132,14 +134,14 @@ class GigaChatClient:
 
             if response.status_code >= 400:
                 raise GigaChatError(
-                    f"Chat failed ({response.status_code}): {response.text[:400]}"
+                    f"Chat failed ({response.status_code})"
                 )
             data = response.json()
 
         try:
             return data["choices"][0]["message"]["content"].strip()
         except (KeyError, IndexError, TypeError) as exc:
-            raise GigaChatError(f"Unexpected chat response: {data}") from exc
+            raise GigaChatError("Unexpected chat response") from exc
 
 
 _client: Optional[GigaChatClient] = None

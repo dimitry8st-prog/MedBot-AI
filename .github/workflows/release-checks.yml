@@ -25,11 +25,11 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install and verify dependencies
         run: |
-          python -m pip install "torch @ https://download.pytorch.org/whl/cpu/torch-2.1.2%2Bcpu-cp311-cp311-linux_x86_64.whl" "numpy<2" -r backend/requirements.txt
+          python -m pip install "torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.16.0%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl#sha256=b6f70dde4aad8e4f92eddc17631408b6498ae9b0305829fa52fa7a17d0758a4c" "numpy<2" -r backend/requirements.txt
           python -m pip check
       - name: Run regression suite
         run: |
-          python -m pytest backend/scripts/test_answer_format.py backend/scripts/test_chunk_bounds.py -q --tb=short --junitxml="$RUNNER_TEMP/results.xml"
+          python -m pytest backend/scripts/test_answer_format.py backend/scripts/test_chunk_bounds.py backend/scripts/test_api_boundary.py -q --tb=short --junitxml="$RUNNER_TEMP/results.xml"
           python - "$RUNNER_TEMP/results.xml" <<'PY'
           import sys
           import xml.etree.ElementTree as ET

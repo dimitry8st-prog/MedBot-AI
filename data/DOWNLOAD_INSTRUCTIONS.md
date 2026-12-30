@@ -180,11 +180,11 @@ python backend/scripts/download_helper.py
 
 ```python
 # Откройте Python
-import PyPDF2
+import pypdf
 
 pdf_path = "data/raw/cardiology_ocs_st_2023.pdf"
 with open(pdf_path, 'rb') as f:
-    pdf = PyPDF2.PdfReader(f)
+    pdf = pypdf.PdfReader(f)
     print(f"Страниц: {len(pdf.pages)}")
     print(f"Первая страница: {pdf.pages[0].extract_text()[:200]}")
 ```

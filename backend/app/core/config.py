@@ -7,7 +7,7 @@ Configuration settings for MedBot AI
 from pathlib import Path
 from typing import Optional
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 _PROJECT_ROOT = _BACKEND_DIR.parent
@@ -51,7 +51,8 @@ class Settings(BaseSettings):
     GIGACHAT_API_KEY: Optional[str] = None
     GIGACHAT_SCOPE: str = "GIGACHAT_API_PERS"
     GIGACHAT_MODEL: str = "GigaChat"
-    GIGACHAT_VERIFY_SSL: bool = False
+    GIGACHAT_VERIFY_SSL: bool = True
+    ENABLE_EXTERNAL_ANSWERS: bool = False
     LLM_MAX_TOKENS: int = 2048
     LLM_TEMPERATURE: float = 0.3
 
@@ -67,12 +68,12 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     LOG_FORMAT: str = "json"
 
-    class Config:
-        # Корень проекта + backend/.env (backend перекрывает)
-        env_file = (str(_PROJECT_ROOT / ".env"), str(_BACKEND_DIR / ".env"))
-        env_file_encoding = "utf-8"
-        case_sensitive = True
-        extra = "ignore"
+    model_config = SettingsConfigDict(
+        env_file=(str(_PROJECT_ROOT / ".env"), str(_BACKEND_DIR / ".env")),
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
 
 
 # Global settings instance

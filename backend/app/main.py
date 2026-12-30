@@ -21,8 +21,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -119,6 +119,8 @@ def search(request: SearchRequest) -> SearchResponse:
 @app.post("/api/v1/ask", response_model=AskResponse)
 def ask_endpoint(request: AskRequest) -> AskResponse:
     """RAG + GigaChat: ответ на вопрос врача"""
+    if not settings.ENABLE_EXTERNAL_ANSWERS:
+        raise HTTPException(status_code=503, detail="Внешние ответы отключены")
     try:
         result = ask(query=request.query, specialty=request.specialty)
     except GigaChatError as exc:
