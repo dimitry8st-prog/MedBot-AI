@@ -156,7 +156,7 @@ frontend/src/
 - Pydantic — валидация данных
 - SQLAlchemy — ORM для PostgreSQL
 - Alembic — миграции БД
-- python-jose — JWT
+- JWT предусмотрен проектом. В исследовательской сборке авторизация не реализована, зависимость python-jose исключена до выбора поддерживаемой версии.
 - passlib — хэширование паролей
 - Redis-py — клиент для Redis
 
@@ -698,6 +698,8 @@ async def search(query: SearchQuery, db: AsyncSession = Depends(get_db)):
 ### 6.3. Health Checks
 
 **Endpoint:** GET /api/v1/health
+
+В исследовательской сборке этот маршрут проверяет только доступность процесса (scope=liveness). Он не открывает индекс и не вызывает провайдеров. Следующие требования к проверке готовности остаются целевыми и пока не реализованы.
 
 **Проверки:**
 - PostgreSQL: SELECT 1

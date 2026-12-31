@@ -65,24 +65,12 @@ class AskResponse(BaseModel):
 
 @app.get("/api/v1/health")
 def health() -> Dict[str, Any]:
-    """Health check"""
-    rag = get_rag_engine()
-    stats = rag.chroma_client.get_collection_stats(settings.CHROMADB_COLLECTION_NAME)
-    gigachat_configured = bool(
-        settings.GIGACHAT_API_KEY and not settings.GIGACHAT_API_KEY.startswith("your_")
-    )
-    tg_configured = bool(
-        settings.TG_BOT_TOKEN and not settings.TG_BOT_TOKEN.startswith("your_")
-    )
+    """Process liveness only. No model initialization or index access."""
     return {
         "status": "ok",
+        "scope": "liveness",
         "app": settings.APP_NAME,
         "version": settings.APP_VERSION,
-        "env": settings.APP_ENV,
-        "collection": settings.CHROMADB_COLLECTION_NAME,
-        "documents": stats.get("count", 0),
-        "gigachat_configured": gigachat_configured,
-        "telegram_configured": tg_configured,
     }
 
 

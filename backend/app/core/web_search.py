@@ -86,19 +86,27 @@ class DeepWebSearchResult:
 
 def _host(url: str) -> str:
     try:
-        return urlparse(url).netloc.casefold().lstrip("www.")
-    except Exception:
-        return re.sub(r"^https?://(www\.)?", "", url.casefold()).split("/")[0]
+        parsed = urlparse(url)
+        if parsed.scheme not in {"https", "http"} or parsed.username is not None:
+            return ""
+        host = (parsed.hostname or "").lower().removesuffix(".").removeprefix("www.")
+        if not host.isascii() or not all(host.split(".")):
+            return ""
+        return host
+    except ValueError:
+        return ""
 
 
 def _authority(url: str) -> float:
     host = _host(url)
+    if not host:
+        return 0.0
     low = url.casefold()
     if any(h in host or h in low for h in _LOW_QUALITY_HINTS):
         return 0.2
 
     for domain in _PRIORITY_DOMAINS:
-        if host == domain or host.endswith("." + domain) or host.endswith(domain):
+        if host == domain or host.endswith("." + domain):
             if "minzdrav" in domain or domain.startswith("cr."):
                 return 0.95
             if "pubmed" in domain or "ncbi" in domain or "who.int" in domain:
@@ -112,7 +120,7 @@ def _authority(url: str) -> float:
             return 0.75
 
     # wikipedia / прочие энциклопедии — допустимы как вспомогательные
-    if "wikipedia.org" in host:
+    if host == "wikipedia.org" or host.endswith(".wikipedia.org"):
         return 0.65
     return 0.45
 

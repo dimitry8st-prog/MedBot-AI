@@ -74,3 +74,29 @@ def test_synthetic_pdf_round_trip():
     writer.add_blank_page(width=100, height=200)
     writer.write(stream)
     assert len(PdfReader(stream).pages) == 1
+
+
+def test_health_does_not_initialize_rag(monkeypatch):
+    initialize = Mock(side_effect=AssertionError("unexpected index access"))
+    monkeypatch.setattr(main, "get_rag_engine", initialize)
+    with TestClient(main.app) as client:
+        response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.json()["scope"] == "liveness"
+    assert "documents" not in response.json()
+    initialize.assert_not_called()
+
+
+@pytest.mark.parametrize("host", ["who.int", "WWW.WHO.INT:443", "iris.who.int."])
+def test_who_domain(host):
+    from app.core.web_search import _authority
+    assert _authority(f"https://{host}/") == 0.9
+
+
+@pytest.mark.parametrize("host", [
+    "notwho.int", "who.int.invalid", "who.int@host.invalid", "invalid@who.int",
+    "othercdc.gov", "a..who.int", "[broken",
+])
+def test_untrusted_domain(host):
+    from app.core.web_search import _authority, _AUTHORITATIVE_MIN
+    assert _authority(f"https://{host}/") < _AUTHORITATIVE_MIN
