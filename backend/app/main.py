@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from app.core.chromadb_client import IndexUnavailable
 from app.core.config import settings
 from app.core.rag_engine import get_rag_engine
 from app.services.ask_service import DISCLAIMER, ask
@@ -85,6 +86,8 @@ def search(request: SearchRequest) -> SearchResponse:
             top_k=request.top_k,
             source_filter=request.source_filter,
         )
+    except IndexUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Поисковый индекс недоступен") from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Поиск недоступен") from exc
 
@@ -113,6 +116,8 @@ def ask_endpoint(request: AskRequest) -> AskResponse:
         result = ask(query=request.query, specialty=request.specialty)
     except GigaChatError as exc:
         raise HTTPException(status_code=502, detail="Сервис модели временно недоступен") from exc
+    except IndexUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Поисковый индекс недоступен") from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Запрос не обработан") from exc
 

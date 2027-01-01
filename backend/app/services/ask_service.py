@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from app.core.config import settings
-from app.core.rag_engine import SearchResult, get_rag_engine
+from app.core.rag_engine import SearchResult, get_rag_engine, is_synthetic
 from app.core.web_search import DeepWebSearchResult, WebHit, deep_medical_web_search
 from app.services.gigachat_client import get_gigachat_client
 from app.services.meta_response import is_meta_question, meta_answer
@@ -354,6 +354,11 @@ def ask(
 
     rag = get_rag_engine()
     results = rag.search_and_rerank(query=query, specialty=specialty)
+
+    non_test_results = [r for r in results if not is_synthetic(r.metadata)]
+    if results and not non_test_results:
+        return _without_evidence(query)
+    results = non_test_results
 
     # ШАГ А: RAG
     if _rag_is_relevant(query, results):

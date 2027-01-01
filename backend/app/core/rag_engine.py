@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.core.config import settings
-from app.core.chromadb_client import get_chromadb_client
+from app.core.chromadb_client import get_search_client
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,11 @@ EVIDENCE_LEVEL_BOOST = {
 }
 
 
+def is_synthetic(metadata: Dict) -> bool:
+    return (metadata.get("source") == "synthetic"
+            or str(metadata.get("filename", "")).upper().startswith("TEST_"))
+
+
 @dataclass
 class SearchResult:
     """Результат поиска"""
@@ -56,7 +61,7 @@ class RAGEngine:
 
     def __init__(self):
         """Инициализация RAG Engine"""
-        self.chroma_client = get_chromadb_client()
+        self.chroma_client = get_search_client()
         self.current_year = datetime.now().year
         logger.info(f"RAGEngine initialized. Current year: {self.current_year}")
 
@@ -108,7 +113,14 @@ class RAGEngine:
         for i in range(len(raw_results["ids"][0])):
             chunk_id = raw_results["ids"][0][i]
             text = raw_results["documents"][0][i]
-            metadata = raw_results["metadatas"][0][i]
+            metadata = dict(raw_results["metadatas"][0][i] or {})
+            metadata.pop("file_path", None)
+            if is_synthetic(metadata):
+                metadata["source"] = "synthetic"
+                for key in ("publication_year", "year", "evidence_level"):
+                    metadata.pop(key, None)
+                if source_filter and source_filter != "synthetic":
+                    continue
 
             # В режиме l2 Chroma возвращает квадрат евклидова расстояния
             # Для нормализованных векторов: cosine_similarity = 1 - distance / 2
