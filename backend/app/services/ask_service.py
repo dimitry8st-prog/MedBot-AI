@@ -65,7 +65,7 @@ SYSTEM_PROMPT_WEB = SYSTEM_PROMPT + """
 # ДОПОЛНЕНИЕ ДЛЯ ВЕБ-КОНТЕКСТА
 Контекст собран мультиязычным поиском (RU+EN). Достаточно одного авторитетного источника.
 Приоритет: PubMed / узкоспециализированные статьи → Medscape, Mayo Clinic, минздравы, национальные КР.
-Ориентируйся на самый свежий год среди найденных."""
+Годы из поисковой выдачи не подтверждают дату публикации. Не делай вывод о новизне по ним."""
 
 _EMERGENCY_HINTS = (
     "боль в груди",
@@ -130,6 +130,7 @@ def _format_web_sources(hits: List[WebHit]) -> List[Dict[str, Any]]:
             "authority_score": h.authority_score,
             "query_used": h.query_used,
             "year": h.year,
+            "publication_date_verified": False,
             "origin": "web",
         }
         for h in hits
@@ -188,14 +189,14 @@ def _build_web_context(hits: List[WebHit], attempted: List[str]) -> str:
     parts = [
         "Мультиязычный поиск выполнен. Запросы:\n"
         + "\n".join(f"- {q}" for q in attempted)
-        + "\n\nИсточники отсортированы по году (сначала свежие).\n\n"
+        + "\n\nГод в поисковой выдаче не подтверждает дату публикации.\n\n"
     ]
     for i, hit in enumerate(hits, start=1):
         year = hit.year or "не указан"
         parts.append(
             f"[Веб-источник {i}]\n"
             f"Название: {hit.title}\n"
-            f"Год: {year}\n"
+            f"Год в выдаче: {year}\n"
             f"URL: {hit.url}\n"
             f"Фрагмент: {hit.snippet}\n"
             f"Authority: {hit.authority_score:.2f}\n\n"
@@ -307,18 +308,11 @@ def _source_line_from_rag(results: List[SearchResult]) -> str:
 
 
 def _source_line_from_web(hits: List[WebHit]) -> str:
-    top = max(hits, key=lambda h: (h.year or 0, h.authority_score))
-    year = top.year
-    if year is None:
-        m = re.search(r"(20\d{2})", f"{top.title} {top.snippet}")
-        year = int(m.group(1)) if m else None
-    year_bit = f", {year}" if year else ""
+    top = max(hits, key=lambda h: h.authority_score)
     return (
-        f"*Источник:* {top.title}{year_bit}\n"
+        f"*Источник:* {top.title}\n"
         f"{top.url}\n"
-        f"_Ориентир: наиболее актуальная публикация/протокол из найденных"
-        + (f" ({year})" if year else "")
-        + "._"
+        "_Дата публикации не проверена._"
     )
 
 
@@ -394,7 +388,7 @@ def ask(
     logger.info("RAG insufficient — web search")
     deep: DeepWebSearchResult = deep_medical_web_search(query)
     if deep.found and deep.hits:
-        deep.hits.sort(key=lambda h: (h.year or 0, h.authority_score), reverse=True)
+        deep.hits.sort(key=lambda h: h.authority_score, reverse=True)
         context = _build_web_context(deep.hits, deep.attempted_queries)
         source_line = _source_line_from_web(deep.hits)
         emergency = (
@@ -406,20 +400,20 @@ def ask(
             f"Контекст из интернета:\n{context}\n\n"
             f"{emergency}"
             f"Вопрос:\n{query}\n\n"
-            "Ориентируйся на самый свежий авторитетный источник. "
+            "Используй только сведения из приведённых фрагментов. "
             "Источник и дисклеймер не добавляй."
         )
         raw = get_gigachat_client().chat(user_message=user_prompt, system_prompt=SYSTEM_PROMPT_WEB)
         if not raw or not raw.strip() or _RX_NOT_FOUND.search(raw):
             return _without_evidence(query)
-        top = max(deep.hits, key=lambda h: (h.year or 0, h.authority_score))
+        top = max(deep.hits, key=lambda h: h.authority_score)
         return AskResult(
             query=query,
             answer=finalize_medical_answer(raw, source_line),
             sources=_format_web_sources(deep.hits),
             disclaimer=DISCLAIMER,
             source_origin="web",
-            source_label=f"{top.title} ({top.year or '?'})",
+            source_label=top.title,
         )
 
     return _without_evidence(query)

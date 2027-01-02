@@ -85,3 +85,41 @@ def test_no_generation_or_raw_logs_without_sources(monkeypatch, caplog):
     assert result.source_origin == "insufficient_evidence"
     assert "экстренной" in result.answer
     assert "synthetic-private-marker" not in caplog.text
+
+
+def test_web_dates_are_hints_not_verified_publication_dates():
+    from app.services import ask_service as service
+
+    hit = WebHit(title="Synthetic source", snippet="Updated in 2024", url="https://example.invalid/page")
+    assert "2024" not in service._source_line_from_web([hit])
+    hit.year = 2024
+    label = service._source_line_from_web([hit])
+    assert "наиболее актуальная" not in label
+    assert "Дата публикации не проверена" in label
+    assert "не подтверждает дату публикации" in service._build_web_context([hit], ["synthetic"])
+    assert service._format_web_sources([hit])[0]["publication_date_verified"] is False
+
+
+def test_web_result_never_prioritizes_unverified_year(monkeypatch):
+    from unittest.mock import Mock
+    from app.core.web_search import _merge_unique
+    from app.services import ask_service as service
+
+    preferred = WebHit("Primary", "https://primary.invalid/source", "fixture", authority_score=0.9)
+    other = WebHit("Secondary", "https://other.invalid/source", "2026", authority_score=0.3, year=2026)
+    same = WebHit("Mention", "https://primary.invalid/other", "2025", authority_score=0.2, year=2025)
+    assert _merge_unique([other, same, preferred]) == [preferred, other]
+    engine = Mock()
+    engine.search_and_rerank.return_value = []
+    monkeypatch.setattr(service, "get_rag_engine", lambda: engine)
+    client = Mock()
+    client.chat.return_value = "Синтетический ответ."
+    monkeypatch.setattr(service, "get_gigachat_client", lambda: client)
+    deep = service.DeepWebSearchResult(hits=[other, preferred], found=True)
+    monkeypatch.setattr(service, "deep_medical_web_search", lambda query: deep)
+    result = service.ask("synthetic evidence query")
+    assert result.source_origin == "web"
+    assert result.source_label == "Primary"
+    assert result.sources[0]["url"] == preferred.url
+    assert "Дата публикации не проверена" in result.answer
+    assert "2026" not in result.answer

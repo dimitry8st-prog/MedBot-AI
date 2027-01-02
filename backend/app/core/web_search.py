@@ -126,7 +126,7 @@ def _authority(url: str) -> float:
 
 
 def _extract_year(*parts: str) -> Optional[int]:
-    """Достаёт наиболее свежий год публикации из текста (2000…текущий+1)."""
+    """Год, упомянутый в выдаче. Дата публикации не проверена."""
     blob = " ".join(p for p in parts if p)
     years = [
         int(y)
@@ -251,19 +251,10 @@ def _merge_unique(hits: Sequence[WebHit]) -> List[WebHit]:
         if prev is None:
             by_host[host] = hit
             continue
-        # предпочитаем более свежий год, при равенстве — выше authority
-        prev_year = prev.year or 0
-        hit_year = hit.year or 0
-        if hit_year > prev_year or (
-            hit_year == prev_year and hit.authority_score > prev.authority_score
-        ):
+        # A year mentioned in a snippet is not a verified publication date.
+        if hit.authority_score > prev.authority_score:
             by_host[host] = hit
-    merged = list(by_host.values())
-    # Сначала свежесть протокола, затем авторитетность
-    merged.sort(
-        key=lambda h: (h.year or 0, h.authority_score),
-        reverse=True,
-    )
+    merged = sorted(by_host.values(), key=lambda h: h.authority_score, reverse=True)
     return merged
 
 
