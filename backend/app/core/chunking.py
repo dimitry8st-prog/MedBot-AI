@@ -43,7 +43,7 @@ class TextChunker:
             chunk_overlap: Размер перекрытия в токенах (по умолчанию из settings)
         """
         self.chunk_size = chunk_size or settings.RAG_CHUNK_SIZE
-        self.chunk_overlap = chunk_overlap or settings.RAG_CHUNK_OVERLAP
+        self.chunk_overlap = settings.RAG_CHUNK_OVERLAP if chunk_overlap is None else chunk_overlap
 
         # Примерное соотношение: 1 токен ≈ 4 символа (для русского)
         self.chars_per_token = 4
@@ -167,7 +167,7 @@ class TextChunker:
                     chunk = TextChunk(
                         text=current_chunk_text.strip(),
                         chunk_index=chunk_index,
-                        start_char=current_start,
+                        start_char=current_start + len(current_chunk_text) - len(current_chunk_text.lstrip()),
                         end_char=current_start + len(current_chunk_text),
                         metadata={
                             **metadata,
@@ -179,13 +179,14 @@ class TextChunker:
 
                     # Начинаем новый чанк с overlap
                     # Берем последние overlap_chars символов предыдущего чанка
-                    if len(current_chunk_text) > self.overlap_chars:
+                    previous_end = current_start + len(current_chunk_text)
+                    if 0 < self.overlap_chars < len(current_chunk_text):
                         overlap_text = current_chunk_text[-self.overlap_chars:]
+                        current_start = previous_end - len(overlap_text)
                         current_chunk_text = overlap_text + "\n\n" + paragraph
-                        current_start = current_start + len(current_chunk_text) - len(overlap_text)
                     else:
+                        current_start = previous_end + 2
                         current_chunk_text = paragraph
-                        current_start = current_start + len(current_chunk_text)
                 else:
                     # Если параграф сам по себе больше chunk_size, берем его целиком
                     current_chunk_text = paragraph
@@ -201,7 +202,7 @@ class TextChunker:
             chunk = TextChunk(
                 text=current_chunk_text.strip(),
                 chunk_index=chunk_index,
-                start_char=current_start,
+                start_char=current_start + len(current_chunk_text) - len(current_chunk_text.lstrip()),
                 end_char=current_start + len(current_chunk_text),
                 metadata={
                     **metadata,

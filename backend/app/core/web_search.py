@@ -86,19 +86,27 @@ class DeepWebSearchResult:
 
 def _host(url: str) -> str:
     try:
-        return urlparse(url).netloc.casefold().lstrip("www.")
-    except Exception:
-        return re.sub(r"^https?://(www\.)?", "", url.casefold()).split("/")[0]
+        parsed = urlparse(url)
+        if parsed.scheme not in {"https", "http"} or parsed.username is not None:
+            return ""
+        host = (parsed.hostname or "").lower().removesuffix(".").removeprefix("www.")
+        if not host.isascii() or not all(host.split(".")):
+            return ""
+        return host
+    except ValueError:
+        return ""
 
 
 def _authority(url: str) -> float:
     host = _host(url)
+    if not host:
+        return 0.0
     low = url.casefold()
     if any(h in host or h in low for h in _LOW_QUALITY_HINTS):
         return 0.2
 
     for domain in _PRIORITY_DOMAINS:
-        if host == domain or host.endswith("." + domain) or host.endswith(domain):
+        if host == domain or host.endswith("." + domain):
             if "minzdrav" in domain or domain.startswith("cr."):
                 return 0.95
             if "pubmed" in domain or "ncbi" in domain or "who.int" in domain:
@@ -112,13 +120,13 @@ def _authority(url: str) -> float:
             return 0.75
 
     # wikipedia / прочие энциклопедии — допустимы как вспомогательные
-    if "wikipedia.org" in host:
+    if host == "wikipedia.org" or host.endswith(".wikipedia.org"):
         return 0.65
     return 0.45
 
 
 def _extract_year(*parts: str) -> Optional[int]:
-    """Достаёт наиболее свежий год публикации из текста (2000…текущий+1)."""
+    """Год, упомянутый в выдаче. Дата публикации не проверена."""
     blob = " ".join(p for p in parts if p)
     years = [
         int(y)
@@ -200,7 +208,7 @@ def _ddgs_search_once(query: str, max_results: int) -> List[WebHit]:
                     )
                 )
     except Exception as exc:
-        logger.warning("DuckDuckGo search failed for %r: %s", query, exc)
+        logger.warning("DuckDuckGo search failed: %s", type(exc).__name__)
         return []
     return hits
 
@@ -216,7 +224,7 @@ def _wikipedia_search(query: str, max_results: int) -> List[WebHit]:
             resp.raise_for_status()
             data = resp.json()
     except Exception as exc:
-        logger.warning("Wikipedia search failed: %s", exc)
+        logger.warning("Wikipedia search failed: %s", type(exc).__name__)
         return []
 
     if not isinstance(data, list) or len(data) < 4:
@@ -243,19 +251,10 @@ def _merge_unique(hits: Sequence[WebHit]) -> List[WebHit]:
         if prev is None:
             by_host[host] = hit
             continue
-        # предпочитаем более свежий год, при равенстве — выше authority
-        prev_year = prev.year or 0
-        hit_year = hit.year or 0
-        if hit_year > prev_year or (
-            hit_year == prev_year and hit.authority_score > prev.authority_score
-        ):
+        # A year mentioned in a snippet is not a verified publication date.
+        if hit.authority_score > prev.authority_score:
             by_host[host] = hit
-    merged = list(by_host.values())
-    # Сначала свежесть протокола, затем авторитетность
-    merged.sort(
-        key=lambda h: (h.year or 0, h.authority_score),
-        reverse=True,
-    )
+    merged = sorted(by_host.values(), key=lambda h: h.authority_score, reverse=True)
     return merged
 
 
@@ -273,7 +272,7 @@ def deep_medical_web_search(
     collected: List[WebHit] = []
 
     for i, q in enumerate(attempted, start=1):
-        logger.info("WEB SEARCH attempt %d/%d: %s", i, len(attempted), q)
+        logger.info("WEB SEARCH attempt %d/%d", i, len(attempted))
         batch = _ddgs_search_once(q, max_results=max_results_per_query)
         if not batch:
             batch = _wikipedia_search(q, max_results=min(3, max_results_per_query))
@@ -283,9 +282,8 @@ def deep_medical_web_search(
         auth = [h for h in merged if _is_authoritative(h)]
         if len(auth) >= min_authoritative:
             logger.info(
-                "WEB SEARCH success after %d attempts: top=%s",
+                "WEB SEARCH success after %d attempts",
                 i,
-                auth[0].url,
             )
             return DeepWebSearchResult(
                 hits=auth[:3],

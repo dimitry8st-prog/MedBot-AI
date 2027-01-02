@@ -35,7 +35,7 @@ class EmbeddingService:
                 f"Device: {settings.EMBEDDING_DEVICE}"
             )
         except Exception as e:
-            logger.error(f"Failed to load embedding model: {e}")
+            logger.error(f"Failed to load embedding model: {type(e).__name__}")
             raise
 
     def encode(
@@ -83,7 +83,7 @@ class EmbeddingService:
             return embeddings
 
         except Exception as e:
-            logger.error(f"Error encoding texts: {e}")
+            logger.error(f"Error encoding texts: {type(e).__name__}")
             raise
 
     def encode_query(self, query: str) -> np.ndarray:

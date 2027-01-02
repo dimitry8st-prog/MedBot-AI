@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.core.config import settings
-from app.core.chromadb_client import get_chromadb_client
+from app.core.chromadb_client import get_search_client
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,11 @@ EVIDENCE_LEVEL_BOOST = {
 }
 
 
+def is_synthetic(metadata: Dict) -> bool:
+    return (metadata.get("source") == "synthetic"
+            or str(metadata.get("filename", "")).upper().startswith("TEST_"))
+
+
 @dataclass
 class SearchResult:
     """Результат поиска"""
@@ -56,7 +61,7 @@ class RAGEngine:
 
     def __init__(self):
         """Инициализация RAG Engine"""
-        self.chroma_client = get_chromadb_client()
+        self.chroma_client = get_search_client()
         self.current_year = datetime.now().year
         logger.info(f"RAGEngine initialized. Current year: {self.current_year}")
 
@@ -99,7 +104,7 @@ class RAGEngine:
             collection_name=settings.CHROMADB_COLLECTION_NAME,
             query=query,
             n_results=top_k * 3,  # Берем 3x для запаса
-            where=where if where else None
+            where={"$and": [{k: v} for k, v in where.items()]} if len(where) > 1 else (where or None)
         )
 
         # Парсим результаты
@@ -108,12 +113,20 @@ class RAGEngine:
         for i in range(len(raw_results["ids"][0])):
             chunk_id = raw_results["ids"][0][i]
             text = raw_results["documents"][0][i]
-            metadata = raw_results["metadatas"][0][i]
+            metadata = dict(raw_results["metadatas"][0][i] or {})
+            metadata.pop("file_path", None)
+            if is_synthetic(metadata):
+                metadata["source"] = "synthetic"
+                for key in ("publication_year", "year", "evidence_level"):
+                    metadata.pop(key, None)
+                if source_filter and source_filter != "synthetic":
+                    continue
 
-            # Distance в ChromaDB — это L2 distance
-            # Для нормализованных векторов: cosine_similarity = 1 - (distance^2 / 2)
+            # В режиме l2 Chroma возвращает квадрат евклидова расстояния
+            # Для нормализованных векторов: cosine_similarity = 1 - distance / 2
             distance = raw_results["distances"][0][i]
-            base_similarity = 1 - (distance ** 2 / 2)
+            # Orthogonal unit vectors can produce 2.0000000000000004 in Chroma.
+            base_similarity = round(1 - distance / 2, 15)
 
             # Применяем иерархию знаний и актуальность
             source = metadata.get("source", "international")
@@ -159,7 +172,6 @@ class RAGEngine:
         search_results = search_results[:top_k]
 
         logger.info(
-            f"Search completed: query='{query[:50]}...', "
             f"found={len(search_results)}/{len(raw_results['ids'][0])} "
             f"(after filtering by score >= {min_similarity})"
         )

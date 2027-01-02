@@ -63,24 +63,23 @@ class DocumentIngestionPipeline:
             raise
 
         # Базовые метаданные
-        if metadata is None:
-            metadata = {}
+        metadata = dict(metadata or {})
+        metadata.pop("file_path", None)
 
         metadata.update({
             "filename": file_path.name,
-            "file_path": str(file_path),
             "file_size": len(text)
         })
 
         # Извлекаем метаданные из имени файла (если это TEST_*.txt)
-        if file_path.name.startswith("TEST_"):
+        if file_path.name.upper().startswith("TEST_"):
+            for key in ("publication_year", "year", "evidence_level"):
+                metadata.pop(key, None)
             parts = file_path.stem.split('_')
             metadata.update({
                 "specialty": parts[1] if len(parts) > 1 else "unknown",
                 "topic": parts[2] if len(parts) > 2 else "unknown",
-                "publication_year": int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 2024,
-                "source": "minzdrav",  # тестовые документы — как от Минздрава
-                "evidence_level": "A"  # тестовые — высокий уровень
+                "source": "synthetic",
             })
 
         # Chunking
@@ -136,7 +135,7 @@ class DocumentIngestionPipeline:
             logger.error(f"Error indexing {file_path.name}: {e}")
             return {
                 "file": file_path.name,
-                "chunks": len(chunks),
+                "chunks": 0,
                 "status": "error",
                 "error": str(e)
             }
@@ -193,7 +192,7 @@ class DocumentIngestionPipeline:
                 })
 
         # Статистика
-        total_chunks = sum(r["chunks"] for r in results)
+        total_chunks = sum(r["chunks"] for r in results if r["status"] == "success")
         success_count = sum(1 for r in results if r["status"] == "success")
 
         logger.info(
@@ -224,6 +223,8 @@ class DocumentIngestionPipeline:
         if collection_name is None:
             collection_name = settings.CHROMADB_COLLECTION_NAME
 
+        if not any(path.is_file() and path.stat().st_size for path in directory.glob(pattern)):
+            raise ValueError("No nonempty source files, collection preserved")
         logger.info(f"Resetting collection '{collection_name}'")
 
         # Пересоздаем коллекцию

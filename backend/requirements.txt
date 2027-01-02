@@ -1,10 +1,10 @@
 # MedBot AI — Backend Dependencies
 
 # Web Framework
-fastapi==0.109.0
+fastapi==0.170.8
 uvicorn[standard]==0.27.0
-pydantic==2.5.3
-pydantic-settings==2.1.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
 
 # Database
 sqlalchemy==2.0.25
@@ -17,52 +17,52 @@ redis==5.0.1
 hiredis==2.3.2
 
 # Authentication & Security
-python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
-python-multipart==0.0.6
+python-multipart==0.0.37
 
 # AI/ML
-langchain==0.1.4
-langchain-community==0.0.16
-sentence-transformers==2.3.1
+langchain==1.7.1
+langchain-community==0.4.2
+sentence-transformers==6.3.0
+numpy==1.26.4
 chromadb==0.4.22
-torch==2.1.2
-transformers==4.37.2
+posthog>=3,<6  # Chroma 0.4 uses the positional capture API
+torch==2.16.0
+transformers==5.27.1
 
 # LLM APIs
 anthropic==0.18.1  # Claude API
-httpx==0.26.0  # Для GigaChat API (прямые запросы)
+httpx==0.28.1  # Для GigaChat API (прямые запросы)
 duckduckgo-search>=6.0.0  # веб-fallback без API-ключа
 
 # Document Processing
-pypdf2==3.0.1
-pdfplumber==0.10.3
+pypdf==7.4.0
+pdfplumber==0.11.11
 python-docx==1.1.0
 beautifulsoup4==4.12.3
-lxml==5.1.0
+lxml==6.2.1
 
 # OCR & Image Processing
 pytesseract==0.3.10
-pillow==10.2.0
+pillow==13.0.0
 opencv-python-headless==4.9.0.80
 
 # Utilities
-python-dotenv==1.0.1
+python-dotenv==1.2.5
 structlog==24.1.0
-tenacity==8.2.3  # Retry logic
+tenacity==9.1.4  # Retry logic
 
 # Testing
-pytest==7.4.4
-pytest-asyncio==0.23.3
+pytest==9.2.0
+pytest-asyncio==1.5.0
 pytest-cov==4.1.0
-httpx==0.26.0  # Для FastAPI TestClient
 
 # Code Quality
-black==24.1.1
+black==26.12.0
 flake8==7.0.0
 mypy==1.8.0
 isort==5.13.2
 
 # Monitoring (опционально)
 prometheus-client==0.19.0
-sentry-sdk[fastapi]==1.40.0
+sentry-sdk==3.1.0

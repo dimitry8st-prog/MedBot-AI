@@ -9,10 +9,10 @@ ChromaDB Client for MedBot AI
 """
 
 import logging
+from functools import lru_cache
 from typing import List, Dict, Optional, Any
 import chromadb
 from chromadb.config import Settings as ChromaSettings
-from chromadb.utils import embedding_functions
 
 from app.core.config import settings
 from app.core.embeddings import get_embedding_service
@@ -20,29 +20,35 @@ from app.core.embeddings import get_embedding_service
 logger = logging.getLogger(__name__)
 
 
+class IndexUnavailable(RuntimeError):
+    """The configured collection is absent or not compatible with this reader."""
+
+
 class ChromaDBClient:
     """Клиент для работы с ChromaDB"""
 
-    def __init__(self):
+    def __init__(self, *, for_search: bool = False):
         """Инициализация ChromaDB клиента"""
         logger.info(f"Initializing ChromaDB client at {settings.CHROMADB_DIR}")
 
         try:
+            if for_search and not (settings.CHROMADB_DIR / "chroma.sqlite3").is_file():
+                raise IndexUnavailable("Missing database")
             # Persistent client (данные сохраняются на диск)
             self.client = chromadb.PersistentClient(
                 path=str(settings.CHROMADB_DIR),
                 settings=ChromaSettings(
+                    migrations="validate" if for_search else "apply",
                     anonymized_telemetry=False
                 )
             )
 
-            # Используем наш EmbeddingService вместо стандартного
-            self.embedding_service = get_embedding_service()
-
             logger.info("ChromaDB client initialized successfully")
 
         except Exception as e:
-            logger.error(f"Failed to initialize ChromaDB client: {e}")
+            if for_search:
+                raise IndexUnavailable("Cannot validate existing database") from e
+            logger.error(f"Failed to initialize ChromaDB client: {type(e).__name__}")
             raise
 
     def get_or_create_collection(
@@ -84,7 +90,7 @@ class ChromaDBClient:
             return collection
 
         except Exception as e:
-            logger.error(f"Error getting/creating collection: {e}")
+            logger.error(f"Error getting/creating collection: {type(e).__name__}")
             raise
 
     def add_documents(
@@ -107,7 +113,7 @@ class ChromaDBClient:
 
         # Генерируем embeddings
         logger.info(f"Generating embeddings for {len(texts)} documents...")
-        embeddings = self.embedding_service.batch_encode_documents(
+        embeddings = get_embedding_service().batch_encode_documents(
             texts,
             show_progress=True
         )
@@ -130,7 +136,7 @@ class ChromaDBClient:
             )
 
         except Exception as e:
-            logger.error(f"Error adding documents to collection: {e}")
+            logger.error(f"Error adding documents to collection: {type(e).__name__}")
             raise
 
     def search(
@@ -163,10 +169,20 @@ class ChromaDBClient:
         if n_results is None:
             n_results = settings.RAG_TOP_K
 
-        collection = self.get_or_create_collection(collection_name)
+        # Reads must not create an empty collection or change existing metadata.
+        try:
+            collection = self.client.get_collection(name=collection_name, embedding_function=None)
+        except ValueError as exc:
+            raise IndexUnavailable("Missing collection") from exc
+        meta = collection.metadata or {}
+        if (meta.get("hnsw:space", "l2") != "l2"
+                or meta.get("embedding_model") != settings.EMBEDDING_MODEL
+                or meta.get("embedding_dimension") != settings.EMBEDDING_DIMENSION
+                or collection.count() == 0):
+            raise IndexUnavailable("Empty or incompatible collection")
 
         # Генерируем embedding для query
-        query_embedding = self.embedding_service.encode_query(query)
+        query_embedding = get_embedding_service().encode_query(query)
 
         # Конвертируем numpy array в list
         query_embedding_list = query_embedding.tolist()
@@ -181,14 +197,13 @@ class ChromaDBClient:
             )
 
             logger.info(
-                f"Search completed. Query: '{query[:50]}...', "
                 f"Results: {len(results['ids'][0])}"
             )
 
             return results
 
         except Exception as e:
-            logger.error(f"Error searching collection: {e}")
+            logger.error(f"Error searching collection: {type(e).__name__}")
             raise
 
     def delete_collection(self, collection_name: str) -> None:
@@ -202,7 +217,7 @@ class ChromaDBClient:
             self.client.delete_collection(name=collection_name)
             logger.info(f"Collection '{collection_name}' deleted")
         except Exception as e:
-            logger.error(f"Error deleting collection: {e}")
+            logger.error(f"Error deleting collection: {type(e).__name__}")
             raise
 
     def reset_collection(self, collection_name: str = None) -> chromadb.Collection:
@@ -240,7 +255,7 @@ class ChromaDBClient:
         if collection_name is None:
             collection_name = settings.CHROMADB_COLLECTION_NAME
 
-        collection = self.get_or_create_collection(collection_name)
+        collection = self.client.get_collection(name=collection_name, embedding_function=None)
 
         return {
             "name": collection_name,
@@ -266,3 +281,9 @@ def get_chromadb_client() -> ChromaDBClient:
         _chromadb_client = ChromaDBClient()
 
     return _chromadb_client
+
+
+@lru_cache(maxsize=1)
+def get_search_client() -> ChromaDBClient:
+    """Open an existing database without applying schema migrations."""
+    return ChromaDBClient(for_search=True)

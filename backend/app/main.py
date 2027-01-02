@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from app.core.chromadb_client import IndexUnavailable
 from app.core.config import settings
 from app.core.rag_engine import get_rag_engine
 from app.services.ask_service import DISCLAIMER, ask
@@ -21,8 +22,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -65,24 +66,12 @@ class AskResponse(BaseModel):
 
 @app.get("/api/v1/health")
 def health() -> Dict[str, Any]:
-    """Health check"""
-    rag = get_rag_engine()
-    stats = rag.chroma_client.get_collection_stats(settings.CHROMADB_COLLECTION_NAME)
-    gigachat_configured = bool(
-        settings.GIGACHAT_API_KEY and not settings.GIGACHAT_API_KEY.startswith("your_")
-    )
-    tg_configured = bool(
-        settings.TG_BOT_TOKEN and not settings.TG_BOT_TOKEN.startswith("your_")
-    )
+    """Process liveness only. No model initialization or index access."""
     return {
         "status": "ok",
+        "scope": "liveness",
         "app": settings.APP_NAME,
         "version": settings.APP_VERSION,
-        "env": settings.APP_ENV,
-        "collection": settings.CHROMADB_COLLECTION_NAME,
-        "documents": stats.get("count", 0),
-        "gigachat_configured": gigachat_configured,
-        "telegram_configured": tg_configured,
     }
 
 
@@ -97,8 +86,10 @@ def search(request: SearchRequest) -> SearchResponse:
             top_k=request.top_k,
             source_filter=request.source_filter,
         )
+    except IndexUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Поисковый индекс недоступен") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Search failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Поиск недоступен") from exc
 
     return SearchResponse(
         query=request.query,
@@ -119,12 +110,16 @@ def search(request: SearchRequest) -> SearchResponse:
 @app.post("/api/v1/ask", response_model=AskResponse)
 def ask_endpoint(request: AskRequest) -> AskResponse:
     """RAG + GigaChat: ответ на вопрос врача"""
+    if not settings.ENABLE_EXTERNAL_ANSWERS:
+        raise HTTPException(status_code=503, detail="Внешние ответы отключены")
     try:
         result = ask(query=request.query, specialty=request.specialty)
     except GigaChatError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise HTTPException(status_code=502, detail="Сервис модели временно недоступен") from exc
+    except IndexUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Поисковый индекс недоступен") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Ask failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Запрос не обработан") from exc
 
     return AskResponse(
         query=result.query,

@@ -23,6 +23,10 @@ def main():
     print("Индексация тестовых документов в ChromaDB")
     print("="*60)
 
+    inputs = [p for p in settings.RAW_DIR.glob("TEST_*.txt") if p.is_file()]
+    if not inputs or any(not p.read_text(encoding="utf-8").strip() for p in inputs):
+        raise SystemExit("Нет входных документов или найден пустой файл. Индекс не изменён.")
+
     # Инициализация
     pipeline = get_ingestion_pipeline()
     chroma_client = get_chromadb_client()
@@ -33,7 +37,9 @@ def main():
 
     # Проверяем существующую коллекцию
     try:
-        stats = chroma_client.get_collection_stats()
+        names = {c.name for c in chroma_client.client.list_collections()}
+        stats = (chroma_client.get_collection_stats()
+                 if settings.CHROMADB_COLLECTION_NAME in names else {"count": 0})
         print(f"\nТекущее состояние коллекции:")
         print(f"  Документов: {stats['count']}")
 
@@ -59,12 +65,8 @@ def main():
             )
 
     except Exception as e:
-        print(f"\n❌ Ошибка: {e}")
-        print("\n📥 Создание новой коллекции и индексация...")
-        results = pipeline.reset_and_ingest(
-            directory=settings.RAW_DIR,
-            pattern="TEST_*.txt"
-        )
+        # A failed read or ingestion must never trigger deletion or another attempt.
+        raise SystemExit(f"Индексация остановлена ({type(e).__name__})") from e
 
     # Результаты
     print(f"\n{'='*60}")
@@ -81,7 +83,7 @@ def main():
     # Финальная статистика
     total_files = len(results)
     success_files = sum(1 for r in results if r["status"] == "success")
-    total_chunks = sum(r["chunks"] for r in results)
+    total_chunks = sum(r["chunks"] for r in results if r["status"] == "success")
 
     print(f"\n{'='*60}")
     print("Итоговая статистика:")
@@ -94,6 +96,10 @@ def main():
     print(f"\nКоллекция '{final_stats['name']}':")
     print(f"  Документов в ChromaDB: {final_stats['count']}")
     print(f"  Метаданные: {final_stats['metadata']}")
+
+    if (success_files != len(inputs) or success_files != total_files or not total_chunks
+            or final_stats["count"] != total_chunks):
+        raise SystemExit("Индексация не подтверждена. Проверьте ошибки и число записей.")
 
     print(f"\n✅ Индексация завершена!")
     print(f"\nДля тестирования поиска:")

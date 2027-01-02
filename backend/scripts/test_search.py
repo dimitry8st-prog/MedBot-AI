@@ -13,7 +13,7 @@ sys.path.insert(0, str(backend_dir))
 
 from app.core.config import settings
 from app.core.rag_engine import get_rag_engine
-from app.core.chromadb_client import get_chromadb_client
+from app.core.chromadb_client import get_search_client
 
 
 # Тестовые запросы
@@ -73,7 +73,7 @@ def main():
     print("="*60)
 
     # Проверяем коллекцию
-    chroma_client = get_chromadb_client()
+    chroma_client = get_search_client()
     stats = chroma_client.get_collection_stats()
 
     print(f"\nКоллекция: {stats['name']}")
